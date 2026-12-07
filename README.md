@@ -39,6 +39,9 @@ let connection = try await machines.connection(to: machine.id)
 let scan: Scan = try await connection.request("scan", LinkEmpty())
 ```
 
+Apps get the switch, the pairing flow and the list of other Macs from `RemoteHosting` and
+`RemoteSettingsView`.
+
 Command-line tools forward `remote …` to `RemoteCommand.main`, which gives them
 `remote pair`, `remote list`, `remote revoke` and `remote allow`.
 

@@ -130,6 +130,10 @@ public final class PairingAttempt {
         return peer
     }
 
+    /// Whether `typed` is the right code, without using up a try. Lets the UI say "code matches,
+    /// now confirm on the other Mac" before `submit` waits for that confirmation.
+    public func matches(_ typed: String) -> Bool { typed.filter(\.isNumber) == secrets.code }
+
     public func cancel() { stream.close() }
 }
 
@@ -185,8 +189,9 @@ enum Pairing {
             throw LinkError.pairingRejected
         }
         let peer = Peer(id: request.peerID, name: request.peerName, key: secrets.pairKey, pairedAt: Date())
-        try store.add(peer)
+        // Tell the other Mac first: if it has gone, nothing is saved here either.
         try await channel.send(Data("accepted".utf8))
+        try store.add(peer)
         return peer
     }
 }
