@@ -1,0 +1,17 @@
+name: Pairing and reconnect
+description: Report issues connecting paired Macs
+body:
+  - type: textarea
+    id: setup
+    attributes:
+      label: "Test setup"
+      description: "Include both app versions and whether each Mac is visible. Do not include the pairing PIN."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: "Observed behavior"
+      description: "Include the steps that produce this result and what you expected."
+    validations:
+      required: true

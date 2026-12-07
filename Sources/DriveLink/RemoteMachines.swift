@@ -71,12 +71,12 @@ public final class RemoteMachines: ObservableObject {
             let peer = peers.first { $0.id == id }
             let mine = group.filter { $0.app == app }
             let state: RemoteMachine.State
-            if (mine.isEmpty ? group : mine).contains(where: { $0.version != LinkCrypto.version }) { state = .versionMismatch }
+            if !(mine.isEmpty ? group : mine).contains(where: { $0.version == LinkCrypto.version }) { state = .versionMismatch }
             else if peer == nil { state = .needsPairing }
             else if mine.isEmpty { state = .appNotRunning }
             else { state = .available }
             list.append(RemoteMachine(id: id, name: group[0].deviceName, state: state, paired: peer != nil,
-                                      acceptingPairing: group.contains(where: \.pairing)))
+                                      acceptingPairing: group.contains { $0.pairing && $0.version == LinkCrypto.version }))
         }
         for peer in peers where !list.contains(where: { $0.id == peer.id }) {
             list.append(RemoteMachine(id: peer.id, name: peer.name, state: .offline, paired: true, acceptingPairing: false))
@@ -88,7 +88,7 @@ public final class RemoteMachines: ObservableObject {
     public func connection(to id: String, handler: LinkConnection.Handler? = nil) async throws -> LinkConnection {
         if let existing = live[id], !existing.isClosed { return existing }
         guard let peer = store.peer(id: id) else { throw LinkError.notPaired }
-        guard let service = services.first(where: { $0.deviceID == id && $0.app == app }) else { throw LinkError.closed }
+        guard let service = services.first(where: { $0.deviceID == id && $0.app == app && $0.version == LinkCrypto.version }) else { throw LinkError.closed }
         let connection = try await LinkClient.connect(to: service.endpoint, peer: peer, store: store, handler: handler)
         if let raced = live[id], !raced.isClosed {
             connection.close()
@@ -100,8 +100,8 @@ public final class RemoteMachines: ObservableObject {
 
     /// Starts pairing with a Mac that is accepting it.
     public func beginPairing(with id: String) async throws -> PairingAttempt {
-        let candidates = services.filter { $0.deviceID == id }
-        guard let service = candidates.first(where: \.pairing) ?? candidates.first else { throw LinkError.closed }
+        let candidates = services.filter { $0.deviceID == id && $0.version == LinkCrypto.version }
+        guard let service = candidates.first(where: \.pairing) else { throw LinkError.closed }
         return try await LinkClient.beginPairing(with: service.endpoint, store: store)
     }
 
