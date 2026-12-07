@@ -1,0 +1,79 @@
+name: Release
+
+# Every night: when master has commits that the latest version tag does not, and the Build
+# workflow passed for the newest one, tag the next patch version and publish a GitHub release
+# for it. Nothing happens on a night with no new commits.
+# Run it by hand to release now, or to raise the minor or major number instead of the patch.
+# Pushing a tag vX.Y.Z by hand publishes a release for that tag.
+# The apps depend on this package by version, so a change that breaks the API must go out as
+# a minor (0.x) or major release, run by hand, never as the nightly patch.
+on:
+  schedule:
+    - cron: '43 8 * * *'
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        required: true
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag when there are new commits
+    if: github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump || 'patch' }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            bash scripts/next-tag.sh
+          fi
+
+  publish:
+    name: Test and publish
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    runs-on: macos-latest
+    env:
+      TAG: ${{ needs.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      # The same check as the Build workflow: a release is never cut from a tree that fails it.
+      - name: Test
+        run: swift test
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+          else
+            gh release create "$TAG" --verify-tag --title "DriveLink ${TAG#v}" --generate-notes
+          fi

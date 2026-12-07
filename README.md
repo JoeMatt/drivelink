@@ -1,6 +1,7 @@
 # DriveLink
 
 [![Build](https://github.com/JoeMatt/drivelink/actions/workflows/build.yml/badge.svg)](https://github.com/JoeMatt/drivelink/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/JoeMatt/drivelink)](https://github.com/JoeMatt/drivelink/releases/latest)
 [![License](https://img.shields.io/github/license/JoeMatt/drivelink)](LICENSE)
 [![Discussions](https://img.shields.io/badge/GitHub-Discussions-57606a?logo=github)](https://github.com/JoeMatt/drivelink/discussions)
 
@@ -21,6 +22,13 @@ Pairings live in `~/Library/Application Support/DriveLink/`, readable only by yo
 pairing covers every app that uses the package.
 
 ## Use
+
+Add it by version. Releases are tagged `vX.Y.Z`; while the version is 0.x, a change that breaks
+the API raises the minor number, so depend on one minor line:
+
+```swift
+.package(url: "https://github.com/JoeMatt/drivelink", .upToNextMinor(from: "0.1.0")),
+```
 
 Serving:
 
