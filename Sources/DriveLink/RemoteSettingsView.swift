@@ -38,8 +38,8 @@ public struct RemoteSettingsView: View {
                             Text(Self.describe(machine)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        if !machine.paired, machine.state != .versionMismatch {
-                            Button("Pair…") { pairingWith = machine }
+                        if machine.acceptingPairing, machine.state != .versionMismatch {
+                            Button(machine.paired ? "Pair Again…" : "Pair…") { pairingWith = machine }
                         }
                         if machine.paired {
                             Button("Forget") { try? machines.revoke(machine.id) }
@@ -102,8 +102,10 @@ private struct PairingSheet: View {
     @State private var code = ""
     @State private var message = "Connecting…"
     @State private var stage = Stage.connecting
+    @State private var reconnect = 0
+    @FocusState private var pinFocused: Bool
 
-    enum Stage { case connecting, typing, waiting, done, failed }
+    enum Stage { case connecting, typing, checking, waiting, done, failed }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -112,6 +114,12 @@ private struct PairingSheet: View {
             if stage == .typing {
                 TextField("8-digit code", text: $code)
                     .font(.system(.title2, design: .monospaced))
+                    .focused($pinFocused)
+                    .onAppear { pinFocused = true }
+                    .onChange(of: code) { _, value in
+                        let digits = String(value.filter { $0.isASCII && $0.isNumber }.prefix(8))
+                        if code != digits { code = digits }
+                    }
                     .onSubmit(submit)
             }
             HStack {
@@ -120,14 +128,26 @@ private struct PairingSheet: View {
                     if stage != .done { attempt?.cancel() }
                     close()
                 }
-                if stage == .typing { Button("Pair", action: submit).keyboardShortcut(.defaultAction) }
+                if stage == .typing {
+                    Button("Pair", action: submit)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(code.count != 8)
+                }
+                if stage == .failed {
+                    Button("Try Again") { reconnect += 1 }.keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(22)
         .frame(width: 400)
-        .task {
+        .task(id: reconnect) {
+            stage = .connecting
+            message = "Connecting…"
+            code = ""
             do {
-                attempt = try await machines.beginPairing(with: machine.id)
+                let next = try await machines.beginPairing(with: machine.id)
+                guard !Task.isCancelled else { next.cancel(); return }
+                attempt = next
                 message = "\(machine.name) now shows a code. Type it here."
                 stage = .typing
             } catch {
@@ -135,10 +155,12 @@ private struct PairingSheet: View {
                 stage = .failed
             }
         }
+        .onDisappear { attempt?.cancel() }
     }
 
     private func submit() {
-        guard let attempt, stage == .typing else { return }
+        guard let attempt, stage == .typing, code.count == 8 else { return }
+        stage = .checking
         if attempt.matches(code) {
             stage = .waiting
             message = "Code matches. Now confirm on \(machine.name) to finish."
@@ -153,8 +175,9 @@ private struct PairingSheet: View {
             } catch LinkError.wrongCode {
                 message = "That code does not match what \(machine.name) shows. Check it and try again."
                 code = ""
+                stage = .typing
             } catch {
-                message = "Pairing was not completed. If the codes never matched, something on the network may be interfering."
+                message = "Pairing ended. Start pairing on the other Mac, then try again."
                 stage = .failed
             }
         }
