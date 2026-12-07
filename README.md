@@ -1,5 +1,9 @@
 # DriveLink
 
+[![Build](https://github.com/JoeMatt/drivelink/workflows/Build/badge.svg)](https://github.com/JoeMatt/drivelink/blob/master/.github/workflows/build.yml)
+[![License](https://img.shields.io/github/license/JoeMatt/drivelink)](LICENSE)
+[![Discussions](https://img.shields.io/badge/GitHub-Discussions-57606a?logo=github)](https://github.com/JoeMatt/drivelink/discussions)
+
 A small Swift package that lets Mac apps manage each other across the local network. It is
 shared by [DroboDriverKit](https://github.com/JoeMatt/drobo-driverkit),
 [USBSmart](https://github.com/JoeMatt/usbsmart) and DriveManager.
