@@ -143,9 +143,10 @@ private struct PairingSheet: View {
             stage = .waiting
             message = "Code matches. Now confirm on \(machine.name) to finish."
         }
-        Task {
+        let typed = code
+        Task { @MainActor in
             do {
-                let peer = try await attempt.submit(code: code)
+                let peer = try await attempt.submit(code: typed)
                 machines.refresh()
                 message = "Paired with \(peer.name)."
                 stage = .done
