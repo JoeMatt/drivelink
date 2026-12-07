@@ -126,7 +126,7 @@ public final class MemoryStream: ByteStream {
     }
 
     public func send(_ data: Data) async throws {
-        lock.lock(); let isClosed = closed; lock.unlock()
+        let isClosed = lock.withLock { closed }
         guard !isClosed, let peer else { throw LinkError.closed }
         peer.deliver(transform?(data) ?? data)
     }

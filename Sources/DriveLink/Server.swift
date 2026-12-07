@@ -151,7 +151,7 @@ public final class LinkServer {
             deadline.cancel()
             adopt(LinkConnection(channel: channel, peer: peer, handler: audit(handler)))
         case "pair":
-            lock.lock(); let window = self.window; lock.unlock()
+            let window = lock.withLock { self.window }
             guard let window, window.begin() else {
                 await Handshake.refuse("notPairing", on: stream)
                 return

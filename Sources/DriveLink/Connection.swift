@@ -68,7 +68,7 @@ public final class LinkConnection {
                 Task { await self.answer(id: id, method: method, body: envelope.body ?? Data()) }
             case "res":
                 guard let id = envelope.id else { continue }
-                lock.lock(); let waiting = pending.removeValue(forKey: id); lock.unlock()
+                let waiting = lock.withLock { pending.removeValue(forKey: id) }
                 if let message = envelope.error { waiting?.resume(throwing: LinkError.remote(message)) }
                 else { waiting?.resume(returning: envelope.body ?? Data()) }
             case "evt":
@@ -112,11 +112,11 @@ public final class LinkConnection {
 
     /// Sends a request and waits for the answer.
     public func request(_ method: String, body: Data = Data(), timeout: TimeInterval = 30) async throws -> Data {
-        lock.lock()
-        if closed { lock.unlock(); throw LinkError.closed }
-        let id = nextID
-        nextID += 1
-        lock.unlock()
+        let id: UInt64 = try lock.withLock {
+            if closed { throw LinkError.closed }
+            nextID += 1
+            return nextID - 1
+        }
         return try await withCheckedThrowingContinuation { (c: CheckedContinuation<Data, Error>) in
             lock.lock()
             if closed { lock.unlock(); c.resume(throwing: LinkError.closed); return }
