@@ -1,6 +1,6 @@
 # DriveLink
 
-[![Build](https://github.com/JoeMatt/drivelink/workflows/Build/badge.svg)](https://github.com/JoeMatt/drivelink/blob/master/.github/workflows/build.yml)
+[![Build](https://github.com/JoeMatt/drivelink/actions/workflows/build.yml/badge.svg)](https://github.com/JoeMatt/drivelink/actions/workflows/build.yml)
 [![License](https://img.shields.io/github/license/JoeMatt/drivelink)](LICENSE)
 [![Discussions](https://img.shields.io/badge/GitHub-Discussions-57606a?logo=github)](https://github.com/JoeMatt/drivelink/discussions)
 
