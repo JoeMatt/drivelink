@@ -144,7 +144,9 @@ enum Pairing {
         let reveal = Reveal(eph: ephemeral.publicKey.rawRepresentation, nonce: LinkCrypto.random(32))
         let helloBytes = try JSONEncoder().encode(Hello(v: LinkCrypto.version, kind: "pair", id: me.id, name: me.name,
                                                         commit: LinkCrypto.hash(reveal.eph + reveal.nonce)))
-        try await Frame.write(helloBytes, to: stream)
+        // A server that refuses by address answers and hangs up without reading the hello, so a
+        // failed write is not the end: its reason may still be waiting to be read.
+        try? await Frame.write(helloBytes, to: stream)
         let replyBytes = try await Frame.read(from: stream, limit: Frame.handshakeLimit)
         guard let reply = try? JSONDecoder().decode(HelloReply.self, from: replyBytes) else { throw LinkError.badMessage("reply") }
         if let code = reply.error { throw Handshake.error(code, theirVersion: reply.v) }
