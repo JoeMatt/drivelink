@@ -292,6 +292,53 @@ final class DriveLinkTests: XCTestCase {
         middleAttempt.cancel()
     }
 
+    func testStoresSharingAFolderDoNotLoseEachOthersChanges() throws {
+        // Separate stores stand in for separate apps: only the file lock is shared.
+        let first = makeStore()
+        let stores = (0..<4).map { _ in TrustStore(directory: first.directory) }
+        DispatchQueue.concurrentPerform(iterations: 40) { index in
+            try? stores[index % 4].add(Peer(id: "peer-\(index)", name: "Mac", key: LinkCrypto.random(32), pairedAt: Date()))
+        }
+        XCTAssertEqual(first.peers().count, 40)
+        DispatchQueue.concurrentPerform(iterations: 40) { index in
+            if index % 2 == 0 { _ = try? stores[index % 4].revoke(id: "peer-\(index)") }
+        }
+        XCTAssertEqual(Set(first.peers().map(\.id)), Set((0..<40).filter { $0 % 2 == 1 }.map { "peer-\($0)" }))
+        XCTAssertEqual(Set(stores.map { try? $0.identity().id }).count, 1)
+    }
+
+    func testAnAttemptThatOutlastsTheWindowReportsTheTimeout() async throws {
+        let reported = expectation(description: "finished")
+        var result: Result<Peer, LinkError>?
+        let window = PairingWindow(duration: 0.05, present: { _ in }, confirm: { _ in true }, finished: {
+            result = $0
+            reported.fulfill()
+        })
+        XCTAssertTrue(window.begin())
+        try await Task.sleep(nanoseconds: 100_000_000)
+        window.expire()             // stands back: the attempt is still running
+        XCTAssertNil(result)
+        window.end(.failure(.closed))
+        await fulfillment(of: [reported], timeout: 2)
+        guard case .failure(.timeout)? = result else { return XCTFail("Expected a timeout, got \(String(describing: result))") }
+    }
+
+    func testCancellingAWindowEndsItsAttempt() async {
+        var shown = 0, asked = 0, finished = 0, closed = 0
+        let window = PairingWindow(present: { _ in shown += 1 }, confirm: { _ in asked += 1; return true }, finished: { _ in finished += 1 })
+        XCTAssertTrue(window.begin())
+        window.attach { closed += 1 }
+        window.cancel()
+        let request = PairingRequest(peerID: "id", peerName: "Mac", code: "12345678")
+        window.show(request)
+        let agreed = await window.ask(request)
+        window.end(.failure(.closed))
+        XCTAssertFalse(agreed)
+        XCTAssertFalse(window.isOpen)
+        XCTAssertFalse(window.begin())
+        XCTAssertEqual([shown, asked, finished, closed], [0, 0, 0, 1])
+    }
+
     func testCodeFormatting() {
         XCTAssertEqual(RemoteCommand.spaced("01234567"), "0123 4567")
         XCTAssertEqual(LinkCrypto.cleanName("  Studio\u{1b}[31m\n "), "Studio[31m")

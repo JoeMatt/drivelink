@@ -33,6 +33,8 @@ public final class PairingWindow {
     private var attempts = 0
     private var busy = false
     private var done = false
+    private var cancelled = false
+    private var closeAttempt: (() -> Void)?
 
     /// - present: show the code and the other Mac's name.
     /// - confirm: the other Mac says the code matched. Return true only once a person at this
@@ -69,7 +71,13 @@ public final class PairingWindow {
         if !done {
             switch result {
             case .success: done = true; report = result
-            case .failure: if attempts >= maxAttempts { done = true; report = .failure(.pairingRejected) }
+            case .failure:
+                if attempts >= maxAttempts {
+                    done = true; report = .failure(.pairingRejected)
+                } else if Date() >= expires {
+                    // `expire()` stood back because this attempt was running; nothing else will report it.
+                    done = true; report = .failure(.timeout)
+                }
             }
         }
         lock.unlock()
@@ -85,8 +93,42 @@ public final class PairingWindow {
         if report { finished(.failure(.timeout)) }
     }
 
-    func show(_ request: PairingRequest) { present(request) }
-    func ask(_ request: PairingRequest) async -> Bool { await confirm(request) }
+    /// Ends the window without a report, and with it any attempt that is under way: its
+    /// connection is closed and it can no longer show a code, ask for confirmation or pair.
+    public func cancel() {
+        lock.lock()
+        cancelled = true
+        done = true
+        let close = closeAttempt
+        closeAttempt = nil
+        lock.unlock()
+        close?()
+    }
+
+    private var isCancelled: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return cancelled
+    }
+
+    /// Gives the window the way to end the attempt that is running on it.
+    func attach(_ close: @escaping () -> Void) {
+        lock.lock()
+        let already = cancelled
+        if !already { closeAttempt = close }
+        lock.unlock()
+        if already { close() }
+    }
+
+    func show(_ request: PairingRequest) {
+        guard !isCancelled else { return }
+        present(request)
+    }
+
+    func ask(_ request: PairingRequest) async -> Bool {
+        guard !isCancelled else { return false }
+        let agreed = await confirm(request)
+        return agreed && !isCancelled
+    }
 }
 
 /// The new Mac's side of a pairing, waiting for the code.

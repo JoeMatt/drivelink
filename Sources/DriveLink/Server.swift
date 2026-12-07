@@ -68,6 +68,7 @@ public final class LinkServer {
         if let localObserver { NotificationCenter.default.removeObserver(localObserver) }
         localObserver = nil
         connections.forEach { $0.close() }
+        closePairing()
     }
 
     private func updateService() throws {
@@ -85,7 +86,8 @@ public final class LinkServer {
 
     /// Accepts pairing until the window closes. Opening a new window replaces the old one.
     public func openPairing(_ window: PairingWindow) {
-        lock.lock(); self.window = window; lock.unlock()
+        lock.lock(); let old = self.window; self.window = window; lock.unlock()
+        if old !== window { old?.cancel() }
         try? updateService()
         queue.asyncAfter(deadline: .now() + max(window.expires.timeIntervalSinceNow, 0)) { [weak self] in
             window.expire()
@@ -93,8 +95,10 @@ public final class LinkServer {
         }
     }
 
+    /// Stops accepting pairing, and ends an attempt that is under way.
     public func closePairing() {
-        lock.lock(); window = nil; lock.unlock()
+        lock.lock(); let old = window; window = nil; lock.unlock()
+        old?.cancel()
         try? updateService()
     }
 
@@ -158,6 +162,7 @@ public final class LinkServer {
             }
             // A person is typing a code: the window's own time limit applies instead.
             deadline.cancel()
+            window.attach { stream.close() }
             let limit = Task {
                 try await Task.sleep(nanoseconds: UInt64(max(window.expires.timeIntervalSinceNow, 1) * 1_000_000_000))
                 stream.close()

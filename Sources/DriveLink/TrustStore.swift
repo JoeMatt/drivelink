@@ -40,6 +40,24 @@ public final class TrustStore {
 
     private func url(_ name: String) -> URL { directory.appendingPathComponent(name) }
 
+    /// Runs a read-change-write as one step. Several apps and commands share these files, so the
+    /// lock is a file lock: one held only inside this object would let another process write
+    /// back a list it read earlier, undoing a revoke. Readers need no lock, since a file is
+    /// replaced whole.
+    private func transaction<T>(_ body: () throws -> T) throws -> T {
+        lock.lock(); defer { lock.unlock() }
+        let manager = FileManager.default
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let descriptor = open(url(".lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        defer { close(descriptor) }
+        while flock(descriptor, LOCK_EX) != 0 {
+            guard errno == EINTR else { throw CocoaError(.fileLocking) }
+        }
+        defer { flock(descriptor, LOCK_UN) }
+        return try body()
+    }
+
     private func read<T: Decodable>(_ name: String, as type: T.Type) -> T? {
         guard let data = try? Data(contentsOf: url(name)) else { return nil }
         let decoder = JSONDecoder()
@@ -68,55 +86,60 @@ public final class TrustStore {
 
     /// Created the first time it is asked for. The id never changes; the name follows the Mac's.
     public func identity() throws -> DeviceIdentity {
-        lock.lock(); defer { lock.unlock() }
         let name = LinkCrypto.cleanName(Host.current().localizedName ?? ProcessInfo.processInfo.hostName)
-        if var saved = read("device.json", as: DeviceIdentity.self), LinkCrypto.validID(saved.id) {
+        func saved() -> DeviceIdentity? {
+            guard var saved = read("device.json", as: DeviceIdentity.self), LinkCrypto.validID(saved.id) else { return nil }
             saved.name = name
             return saved
         }
-        let made = DeviceIdentity(id: UUID().uuidString, name: name)
-        try write(made, to: "device.json")
-        return made
+        if let saved = saved() { return saved }
+        return try transaction {
+            // Another app may have made it while this one waited for the lock.
+            if let saved = saved() { return saved }
+            let made = DeviceIdentity(id: UUID().uuidString, name: name)
+            try write(made, to: "device.json")
+            return made
+        }
     }
 
     public func peers() -> [Peer] {
-        lock.lock(); defer { lock.unlock() }
-        return read("peers.json", as: [Peer].self) ?? []
+        read("peers.json", as: [Peer].self) ?? []
     }
 
     public func peer(id: String) -> Peer? { peers().first { $0.id == id } }
 
     /// Adds a pairing, replacing any earlier one with the same Mac.
     public func add(_ peer: Peer) throws {
-        lock.lock()
-        var all = read("peers.json", as: [Peer].self) ?? []
-        all.removeAll { $0.id == peer.id }
-        all.append(peer)
-        defer { lock.unlock(); announce() }
-        try write(all, to: "peers.json")
+        try transaction {
+            var all = read("peers.json", as: [Peer].self) ?? []
+            all.removeAll { $0.id == peer.id }
+            all.append(peer)
+            try write(all, to: "peers.json")
+        }
+        announce()
     }
 
     /// Returns false if there was no such pairing.
     @discardableResult
     public func revoke(id: String) throws -> Bool {
-        lock.lock()
-        var all = read("peers.json", as: [Peer].self) ?? []
-        let before = all.count
-        all.removeAll { $0.id == id }
-        guard all.count != before else { lock.unlock(); return false }
-        defer { lock.unlock(); announce() }
-        try write(all, to: "peers.json")
-        return true
+        let removed = try transaction { () -> Bool in
+            var all = read("peers.json", as: [Peer].self) ?? []
+            let before = all.count
+            all.removeAll { $0.id == id }
+            guard all.count != before else { return false }
+            try write(all, to: "peers.json")
+            return true
+        }
+        if removed { announce() }
+        return removed
     }
 
     public func settings() -> LinkSettings {
-        lock.lock(); defer { lock.unlock() }
-        return read("settings.json", as: LinkSettings.self) ?? LinkSettings()
+        read("settings.json", as: LinkSettings.self) ?? LinkSettings()
     }
 
     public func setSettings(_ settings: LinkSettings) throws {
-        lock.lock(); defer { lock.unlock() }
-        try write(settings, to: "settings.json")
+        try transaction { try write(settings, to: "settings.json") }
     }
 
     /// Tells running servers to drop connections from revoked Macs: in this process directly, and
