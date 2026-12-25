@@ -7,7 +7,7 @@
 
 A small Swift package that lets Mac apps manage each other across the local network. It is
 shared by [DroboDriverKit](https://github.com/JoeMatt/drobo-driverkit),
-[USBSmart](https://github.com/JoeMatt/usbsmart) and DriveManager.
+[USBSmart](https://github.com/JoeMatt/usbsmart) and [DriveManager](https://github.com/JoeMatt/drivemanager).
 
 It does four things:
 
